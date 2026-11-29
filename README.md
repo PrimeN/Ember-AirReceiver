@@ -34,8 +34,7 @@
 | Playback settings | Configure AirPlay PINs, sender handoff, fullscreen and audio approval, picture safe area, mirroring resolution and maximum FPS. |
 
 Mirroring and discovery depend on the sender, TV hardware and network. Protected
-AirPlay video and buffered AirPlay 2 audio are currently unsupported. Standard
-APK artifacts omit Cast Connect configuration.
+AirPlay video and buffered AirPlay 2 audio are currently unsupported. Cast Connect is available in Google TV builds with a registered receiver ID.
 
 ## Screenshots
 
@@ -59,8 +58,8 @@ and download the artifact for your TV. Unzip the artifact and install its APK.
 
 | TV | Minimum version | Artifact |
 | --- | --- | --- |
-| Google TV or Android TV | Android 10 | `Ember-AirReceiver-GoogleTV-debug-<build number>` |
-| Fire TV | Android 7.1 | `Ember-AirReceiver-FireTV-debug-<build number>` |
+| Google TV or Android TV | Android 10 | `Ember-AirReceiver-GoogleTV-<version>.apk` |
+| Fire TV | Android 7.1 | `Ember-AirReceiver-FireTV-<version>.apk` |
 
 1. Open Ember on your TV and use the Home tiles to enable the receivers you want.
 2. Connect the sender and TV to the same local network for AirPlay or DLNA. On a
@@ -81,10 +80,6 @@ Gradle writes APKs under `app/build/outputs/apk/`. To enable Cast Connect in a
 Google TV build, provide a registered ID through `AIRRECEIVER_CAST_APP_ID` or
 the `airreceiver.castAppId` Gradle property.
 
-On GitHub, **Build APKs** uploads an installable debug APK for each TV flavor.
-For signed release artifacts, run the workflow manually on `beta` or `main`
-with **Build signed release APKs for Google TV and Fire TV** selected. Configure
-`EMBER_KEYSTORE_BASE64`, `EMBER_KEYSTORE_PASSWORD`, `EMBER_KEY_ALIAS`, and
-`EMBER_KEY_PASSWORD` in the repository's Actions secrets.
+On GitHub, **Build APKs** automatically uploads a signed release APK for each TV flavor on `beta` and `main`. The workflow can also be run manually from either branch. Configure `EMBER_KEYSTORE_BASE64`, `EMBER_KEYSTORE_PASSWORD`, `EMBER_KEY_ALIAS`, and `EMBER_KEY_PASSWORD` in Actions secrets. For Cast Connect, register Ember's Google TV receiver for package `app.ember.airreceiver` and set the registered application ID in the `AIRRECEIVER_CAST_APP_ID` Actions repository variable. Use the registered sender setup for compatibility testing.
 
 [License](LICENSE) · [Privacy policy](PRIVACY.md)
