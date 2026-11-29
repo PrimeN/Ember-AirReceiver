@@ -125,9 +125,9 @@ class MdnsService(
     // Scope for the retry backoff. Cancelled on stop(), recreated on start()/restart().
     private var scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    // The pending retry, so it can be cancelled when a new round starts or we stop.
-    @Volatile
-    private var retryJob: Job? = null
+    private val retryJobs = mutableMapOf<Int, Job>()
+    private var registrationDeadline: Job? = null
+    private var round = 0L
 
     /**
      * Performs the actual registrations — see [MdnsServiceRegistrar].
@@ -138,7 +138,7 @@ class MdnsService(
         tracker = tracker,
         audioOnlyMode = audioOnlyMode,
         hevcEnabled = hevcEnabled,
-        onStateChange = onStateChange,
+        onRegistered = ::handleRegistered,
         onActualNameRegistered = onActualNameRegistered,
         handleRegistrationFailure = { slot, gen, label, errorCode ->
             handleRegistrationFailure(slot, gen, label, errorCode)
@@ -156,6 +156,7 @@ class MdnsService(
      * @param displayNameOverride User-configured display name from Settings.
      *   Pass `null` or blank to use the Android system device name.
      */
+    @Synchronized
     fun start(displayNameOverride: String? = null) {
         if (isStarted) {
             Logger.w("MdnsService.start() called but already registered — ignoring")
@@ -169,8 +170,7 @@ class MdnsService(
         // WHY the name is not logged: it is the name the owner gave their television.
         Logger.i("Starting mDNS advertising")
 
-        tracker.reset()
-        registrar.registerAll(effectiveName)
+        registerRound(effectiveName, retryOnTimeout = true)
     }
 
     /**
@@ -181,15 +181,13 @@ class MdnsService(
      *
      * Safe to call even if [start] was never called.
      */
+    @Synchronized
     fun stop() {
         Logger.i("Stopping mDNS advertising")
         // Abandon any pending retry so it cannot resurrect the advertisement.
-        retryJob?.cancel()
-        retryJob = null
-        registrar.unregisterAll()
-        releaseMulticastLock()
-        tracker.reset()
         isStarted = false
+        clearRegistrations()
+        releaseMulticastLock()
         scope.cancel()
         onStateChange(ProtocolState.DISABLED)
     }
@@ -208,12 +206,9 @@ class MdnsService(
      *
      * @param displayNameOverride Updated display name, if changed in Settings.
      */
+    @Synchronized
     fun restart(displayNameOverride: String? = null) {
         Logger.d("Restarting mDNS advertising")
-        retryJob?.cancel()
-        retryJob = null
-        registrar.unregisterAll()
-        tracker.reset()
         isStarted = true
         ensureScope()
         // Keep the multicast lock across a restart — dropping it would briefly make the
@@ -221,7 +216,53 @@ class MdnsService(
         acquireMulticastLock()
 
         val effectiveName = resolveDisplayName(displayNameOverride)
-        registrar.registerAll(effectiveName)
+        registerRound(effectiveName, retryOnTimeout = true)
+    }
+
+    private fun clearRegistrations() {
+        round++
+        registrationDeadline?.cancel()
+        registrationDeadline = null
+        retryJobs.values.forEach { it.cancel() }
+        retryJobs.clear()
+        tracker.reset()
+        registrar.unregisterAll()
+    }
+
+    private fun registerRound(name: String, retryOnTimeout: Boolean) {
+        clearRegistrations()
+        val currentRound = round
+        registrar.registerAll(name)
+        if (tracker.allRegistered() || !isStarted) return
+        registrationDeadline = scope.launch {
+            delay(REGISTRATION_TIMEOUT_MS)
+            synchronized(this@MdnsService) {
+                if (!isStarted || round != currentRound || tracker.allRegistered()) return@synchronized
+                registrationDeadline = null
+                Logger.w("AirPlay mDNS registration timed out")
+                if (retryOnTimeout) registerRound(name, retryOnTimeout = false)
+                else failAdvertising()
+            }
+        }
+    }
+
+    @Synchronized
+    private fun handleRegistered(slot: Int, generation: Int, reportName: () -> Unit) {
+        if (!isStarted || !tracker.belongsToCurrentRound(slot, generation)) return
+        reportName()
+        retryJobs.remove(slot)?.cancel()
+        if (tracker.onRegistered(slot, generation)) {
+            registrationDeadline?.cancel()
+            registrationDeadline = null
+            onStateChange(ProtocolState.ADVERTISING)
+        }
+    }
+
+    private fun failAdvertising() {
+        isStarted = false
+        clearRegistrations()
+        releaseMulticastLock()
+        onStateChange(ProtocolState.ERROR)
     }
 
     private fun ensureScope() {
@@ -282,29 +323,34 @@ class MdnsService(
      * the state becomes [ProtocolState.ERROR]: the receiver is enabled but not
      * advertising, which is exactly what ERROR means.
      */
+    @Synchronized
     private fun handleRegistrationFailure(
         slot: Int,
         gen: Int,
         label: String,
         errorCode: Int
     ) {
+        if (!isStarted || tracker.isRegistered(slot)) return
         val failures = tracker.onFailed(slot, gen)
         if (failures < 0) return          // outdated attempt — a newer one is in flight
 
         if (failures >= MAX_REGISTRATION_ATTEMPTS) {
             Logger.e("mDNS registration failed permanently for $label after $failures attempts")
-            isStarted = false
-            onStateChange(ProtocolState.ERROR)
+            failAdvertising()
             return
         }
 
         val delayMs = registrationRetryDelayMs(failures, errorCode)
         Logger.w("mDNS registration failed ($label, attempt $failures, errorCode=$errorCode) — " +
                  "retrying in $delayMs ms")
-        retryJob = scope.launch {
+        retryJobs.remove(slot)?.cancel()
+        retryJobs[slot] = scope.launch {
             delay(delayMs)
-            if (!isStarted) return@launch
-            registrar.retryRegistration(slot)
+            synchronized(this@MdnsService) {
+                if (!isStarted || !tracker.isCurrentAttempt(slot, gen) || tracker.isRegistered(slot)) return@synchronized
+                retryJobs.remove(slot)
+                registrar.retryRegistration(slot)
+            }
         }
     }
 
@@ -331,6 +377,7 @@ class MdnsService(
 
         /** How many times a service registration is attempted before giving up. */
         private const val MAX_REGISTRATION_ATTEMPTS = 3
+        private const val REGISTRATION_TIMEOUT_MS = 10_000L
 
         /** Backoff before retry 1, retry 2 and retry 3 (milliseconds). */
         private val REGISTRATION_RETRY_DELAYS_MS = longArrayOf(1_000L, 3_000L, 6_000L)

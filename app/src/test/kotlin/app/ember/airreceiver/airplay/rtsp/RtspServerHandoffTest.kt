@@ -2,7 +2,10 @@ package app.ember.airreceiver.airplay.rtsp
 
 import android.content.Context
 import io.mockk.mockk
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.Socket
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,6 +48,26 @@ class RtspServerHandoffTest {
                 server.finishPlayback(incoming)
                 assertEquals(1, stopped)
             }
+        }
+    }
+    @Test
+    fun `a busy port reports startup failure without advertising readiness`() = runBlocking {
+        ServerSocket(0, 1, InetAddress.getByName("0.0.0.0")).use { occupied ->
+            val server = RtspServer(
+                context = mockk<Context>(),
+                newControl = { _, _ -> error("Listener must not accept connections") },
+                senderHls = SenderHlsTransport({ _, _ -> }, {}),
+                onStreamingStopped = {},
+                onPlaybackReplaced = {},
+                admitPlayback = { true },
+                allowHandoff = { false },
+                port = occupied.localPort
+            ).apply { running = true }
+            var listening = false
+            var failed = false
+            server.runServer(this, onListening = { listening = true }, onFailure = { failed = true })
+            assertFalse(listening)
+            assertTrue(failed)
         }
     }
 }

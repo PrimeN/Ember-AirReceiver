@@ -175,4 +175,17 @@ class MdnsRegistrationTrackerTest {
         assertFalse(tracker.allRegistered())
         assertEquals(0, tracker.onFailed(airplay, tracker.beginAttempt(airplay)) - 1)
     }
+    @Test
+    fun `callbacks from a timed out round cannot complete its replacement`() {
+        val tracker = MdnsRegistrationTracker()
+        val previous = tracker.beginAttempt(airplay)
+        tracker.reset()
+        val replacement = tracker.beginAttempt(airplay)
+        val audio = tracker.beginAttempt(raop)
+
+        assertEquals(-1, tracker.onFailed(airplay, previous))
+        assertFalse(tracker.onRegistered(airplay, previous))
+        assertFalse(tracker.onRegistered(raop, audio))
+        assertTrue(tracker.onRegistered(airplay, replacement))
+    }
 }

@@ -5,7 +5,6 @@ package app.ember.airreceiver.airplay.discovery
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
-import app.ember.airreceiver.service.ProtocolState
 import app.ember.airreceiver.util.Logger
 import app.ember.airreceiver.util.NetworkUtils
 
@@ -39,7 +38,7 @@ internal class MdnsServiceRegistrar(
     /** Bookkeeping for the two service registrations. */
     private val tracker: MdnsRegistrationTracker,
     /** Called with the protocol state — ADVERTISING once both services are registered. */
-    private val onStateChange: (ProtocolState) -> Unit,
+    private val onRegistered: (slot: Int, generation: Int, name: () -> Unit) -> Unit,
     /** Called with the actual registered name (may differ due to collision resolution). */
     private val onActualNameRegistered: (String) -> Unit,
     /** Called when a registration attempt failed — the owner decides whether to retry. */
@@ -223,10 +222,7 @@ internal class MdnsServiceRegistrar(
                 // NsdManager may append " (2)" to resolve name conflicts.
                 // Log the actual name so we can debug picker-visibility issues.
                 Logger.i("mDNS registered: $serviceLabel (${serviceInfo.serviceName.length} chars)")
-                onRegisteredName?.invoke(serviceInfo.serviceName)
-                if (tracker.onRegistered(slot, gen)) {
-                    onStateChange(ProtocolState.ADVERTISING)
-                }
+                onRegistered(slot, gen) { onRegisteredName?.invoke(serviceInfo.serviceName) }
             }
 
             override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {

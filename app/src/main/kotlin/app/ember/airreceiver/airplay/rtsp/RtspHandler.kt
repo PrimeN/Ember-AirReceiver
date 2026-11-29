@@ -336,10 +336,10 @@ open class RtspHandler internal constructor(
         get() = standalone.sessionState.activeStreamTypes
 
     /** Starts the RTSP server. */
-    fun start(scope: CoroutineScope) {
+    fun start(scope: CoroutineScope, onListening: () -> Unit = {}, onFailure: (Exception) -> Unit = {}) {
         running = true
         scope.launch(Dispatchers.IO) {
-            server.runServer(this)
+            server.runServer(this, onListening, onFailure)
         }
     }
 

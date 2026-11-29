@@ -26,6 +26,7 @@ internal class MdnsRegistrationTracker(
 
     /** Attempt counter per slot — the current attempt of a slot has the highest number. */
     private val generations = IntArray(serviceCount)
+    private val previousRound = IntArray(serviceCount)
 
     /** Whether a live registration is known for a slot. */
     private val registered = BooleanArray(serviceCount)
@@ -47,7 +48,7 @@ internal class MdnsRegistrationTracker(
 
     /** True when [gen] is the current attempt of [slot]. */
     fun isCurrentAttempt(slot: Int, gen: Int): Boolean =
-        slot in generations.indices && generations[slot] == gen
+        belongsToCurrentRound(slot, gen) && generations[slot] == gen
 
     /**
      * Records that the service of [slot] was registered successfully.
@@ -58,8 +59,11 @@ internal class MdnsRegistrationTracker(
      *
      * @return true when every service is now registered — the receiver may advertise.
      */
+    fun belongsToCurrentRound(slot: Int, gen: Int): Boolean =
+        slot in generations.indices && gen > previousRound[slot] && gen <= generations[slot]
+
     fun onRegistered(slot: Int, gen: Int): Boolean {
-        if (slot !in registered.indices) return false
+        if (!belongsToCurrentRound(slot, gen)) return false
         registered[slot] = true
         return allRegistered()
     }
@@ -89,7 +93,7 @@ internal class MdnsRegistrationTracker(
     /** Forgets everything — used when the advertisement is torn down and rebuilt. */
     fun reset() {
         for (i in generations.indices) {
-            generations[i] = 0
+            previousRound[i] = generations[i]
             registered[i] = false
             failureCounts[i] = 0
         }

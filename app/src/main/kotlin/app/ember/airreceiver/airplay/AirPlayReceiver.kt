@@ -139,7 +139,7 @@ class AirPlayReceiver(
     private val scope = CoroutineScope(Dispatchers.IO + job)
 
     // Child components
-    private var mdnsService: MdnsService? = null
+    @Volatile private var mdnsService: MdnsService? = null
     private var rtspHandler: RtspHandler? = null
     private var timingHandler: TimingHandler? = null
 
@@ -240,7 +240,6 @@ class AirPlayReceiver(
         if (!scope.isActive) return
         try {
             startTimingHandler()
-            startMdnsService()
             startRtspHandler()
         } catch (e: Exception) {
             e.rethrowIfCancellation()
@@ -265,7 +264,9 @@ class AirPlayReceiver(
         try {
             releaseQuietly("RTSP handler") { rtspHandler?.stop() }
             releaseQuietly("Timing handler") { timingHandler?.stop() }
-            releaseQuietly("mDNS service") { mdnsService?.stop() }
+            val discovery = mdnsService
+            mdnsService = null
+            releaseQuietly("mDNS service") { discovery?.stop() }
             releaseQuietly("DACP client") { dacpClient.stop() }
             releaseQuietly("Media components") { releaseMediaComponents() }
         } finally {
@@ -308,14 +309,16 @@ class AirPlayReceiver(
      * No-op when the receiver was never started.
      */
     fun readvertise() {
-        val mdns = mdnsService ?: return
-        Logger.i("Re-advertising AirPlay over mDNS (network returned)")
         scope.launch {
-            try {
-                mdns.restart(displayName.ifBlank { null })
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                Logger.e("Failed to re-advertise mDNS", e)
+            synchronized(this@AirPlayReceiver) {
+                if (!isActive) return@launch
+                try {
+                    mdnsService?.restart(displayName.ifBlank { null })
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    Logger.e("Failed to re-advertise mDNS", e)
+                    emitState(ProtocolState.ERROR)
+                }
             }
         }
     }
@@ -327,12 +330,17 @@ class AirPlayReceiver(
         Logger.d("Timing handler started on UDP port ${TimingHandler.TIMING_PORT}")
     }
 
+    @Synchronized
     private fun startMdnsService() {
+        if (!scope.isActive) return
         mdnsService = MdnsService(
             context = context,
             hevcEnabled = hevcEnabled,
             audioOnlyMode = audioOnlyMode,
-            onStateChange = { state -> emitState(state) },
+            onStateChange = { state ->
+                if (state == ProtocolState.ERROR) onSessionSummary("AirPlay discovery timed out or failed")
+                emitState(state)
+            },
             onActualNameRegistered = { actualName -> onActualNameRegistered(actualName) }
         ).also { it.start(displayName.ifBlank { null }) }
         Logger.d("mDNS service started")
@@ -379,11 +387,20 @@ class AirPlayReceiver(
             createMirrorSession = ::newMirrorSession,
             onActiveMirrorChanged = { mirrorSession = it },
             onPlaybackReplaced = { releaseMediaComponents(keepOwnership = true) }
-        ).also {
-            it.start(scope)
-            mediaPipeline.rtspHandler = it
-        }
-        Logger.i("RTSP handler started on port 7000 (audioEnabled=$audioEnabled pinAuth=$pinAuthEnabled)")
+        ).also { mediaPipeline.rtspHandler = it }
+        rtspHandler?.start(scope, onListening = ::startMdnsService, onFailure = ::handleTransportFailure)
+    }
+
+    @Synchronized
+    private fun handleTransportFailure(failure: Exception) {
+        if (!scope.isActive) return
+        releaseQuietly("mDNS service") { mdnsService?.stop() }
+        mdnsService = null
+        releaseQuietly("RTSP handler") { rtspHandler?.stop() }
+        releaseQuietly("Timing handler") { timingHandler?.stop() }
+        onSessionSummary("AirPlay TCP listener could not start on port 7000")
+        Logger.e("AirPlay listener unavailable; tap AirPlay to retry", failure)
+        emitState(ProtocolState.ERROR)
     }
 
     // ─── Private: streaming lifecycle ────────────────────────────────────────
@@ -451,16 +468,9 @@ class AirPlayReceiver(
         onSessionSummary(summary)
         sessionProgress.begin()   // ready for the next session
         releaseMediaComponents()
-        emitState(ProtocolState.ADVERTISING)
-
-        scope.launch {
-            try {
-                mdnsService?.restart(displayName.ifBlank { null })
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                Logger.e("Failed to restart mDNS after streaming", e)
-            }
-        }
+        if (mdnsService == null) return
+        emitState(ProtocolState.STARTING)
+        readvertise()
     }
 
     // ─── Private: media pipeline ──────────────────────────────────────────────

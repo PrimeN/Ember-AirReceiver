@@ -40,13 +40,14 @@ internal class RtspServer(
     private val onStreamingStopped: () -> Unit,
     private val onPlaybackReplaced: () -> Unit,
     private val admitPlayback: () -> Boolean,
-    private val allowHandoff: () -> Boolean
+    private val allowHandoff: () -> Boolean,
+    private val port: Int = RTSP_PORT
 ) {
     internal class Connection(val route: (RtspRequest) -> RtspResponse, private val onClose: () -> Unit) {
         fun close() = onClose()
     }
 
-    internal var serverSocket: ServerSocket? = null
+    @Volatile internal var serverSocket: ServerSocket? = null
     @Volatile internal var activeClient: Socket? = null
     @Volatile private var playbackClient: Socket? = null
     @Volatile internal var running = false
@@ -110,24 +111,39 @@ internal class RtspServer(
                     // an IPv6 wildcard on Android, which some devices' network stacks don't
                     // dual-stack onto the LAN's IPv4 interface — IPv4 senders (most phones on a
                     // typical home LAN) then get their SYN silently dropped instead of accepted.
-                    bind(java.net.InetSocketAddress(java.net.InetAddress.getByName("0.0.0.0"), RTSP_PORT))
+                    try {
+                        bind(java.net.InetSocketAddress(java.net.InetAddress.getByName("0.0.0.0"), port))
+                    } catch (e: java.io.IOException) {
+                        close()
+                        throw e
+                    }
                 }
             } catch (e: java.io.IOException) {
                 lastError = e
-                Logger.w("RTSP port $RTSP_PORT busy (attempt ${attempt + 1}/$BIND_MAX_ATTEMPTS) — retrying in ${BIND_RETRY_MS}ms")
+                Logger.w("RTSP port $port busy (attempt ${attempt + 1}/$BIND_MAX_ATTEMPTS) — retrying in ${BIND_RETRY_MS}ms")
                 try { Thread.sleep(BIND_RETRY_MS) } catch (_: InterruptedException) { throw e }
             }
         }
-        throw lastError ?: java.io.IOException("RTSP bind to $RTSP_PORT failed")
+        throw lastError ?: java.io.IOException("RTSP bind to $port failed")
     }
 
-    internal fun runServer(scope: CoroutineScope) {
+    internal fun runServer(
+        scope: CoroutineScope,
+        onListening: () -> Unit,
+        onFailure: (Exception) -> Unit
+    ) {
         try {
-            serverSocket = bindRtspSocket()
-            Logger.i("RTSP server listening on port $RTSP_PORT")
+            val listener = bindRtspSocket()
+            serverSocket = listener
+            if (!running || !scope.isActive) {
+                listener.close()
+                return
+            }
+            onListening()
+            Logger.i("RTSP server listening on port $port")
 
             while (running && scope.isActive) {
-                val clientSocket = serverSocket!!.accept()
+                val clientSocket = listener.accept()
                 if (!connectionSlots.tryAcquire()) {
                     clientSocket.close()
                     continue
@@ -147,6 +163,7 @@ internal class RtspServer(
         } catch (e: Exception) {
             if (running) {
                 Logger.e("RTSP server error (unexpected)", e)
+                onFailure(e)
             } else {
                 Logger.d("RTSP server socket closed (expected during shutdown)")
             }
