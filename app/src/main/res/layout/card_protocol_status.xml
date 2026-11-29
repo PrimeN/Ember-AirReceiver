@@ -4,16 +4,16 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="16dp"
+    android:padding="10dp"
     android:background="@drawable/focus_ring_selector"
     android:focusable="true">
 
     <!-- Protocol icon (set programmatically in HomeFragment) -->
     <ImageView
         android:id="@+id/img_protocol_icon"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:layout_marginBottom="12dp"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_marginBottom="6dp"
         android:src="@drawable/ic_airplay"
         android:importantForAccessibility="no" />
 
@@ -23,9 +23,9 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:textColor="@color/text_primary"
-        android:textSize="20sp"
+        android:textSize="15sp"
         android:fontFamily="sans-serif-medium"
-        android:layout_marginBottom="8dp" />
+        android:layout_marginBottom="4dp" />
 
     <!-- Status row: dot + state label -->
     <LinearLayout
@@ -37,8 +37,8 @@
 
         <View
             android:id="@+id/dot_protocol_status"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
+            android:layout_width="4dp"
+            android:layout_height="4dp"
             android:background="@drawable/status_dot"
             android:layout_marginEnd="6dp" />
 
@@ -47,7 +47,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="@color/text_secondary"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <!-- Detail line: sender name when connected, hint when idle -->
@@ -57,7 +57,7 @@
         android:layout_height="wrap_content"
         android:textColor="@color/text_tertiary"
         android:textSize="13sp"
-        android:maxLines="1"
+        android:maxLines="2"
         android:ellipsize="end" />
 
 </LinearLayout>

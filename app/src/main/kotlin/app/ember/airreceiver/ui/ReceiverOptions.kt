@@ -2,7 +2,7 @@ package app.ember.airreceiver.ui
 
 import android.text.InputType
 import android.view.View
-import android.widget.Button
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -16,9 +16,9 @@ import app.ember.airreceiver.settings.MirrorResolution
 
 internal class ReceiverOptions(root: View, private val save: ((AppSettings) -> AppSettings) -> Unit) {
     val context = root.context
-    private val pin: Button = root.findViewById(R.id.row_pin_policy)
-    private val resolution: Button = root.findViewById(R.id.row_mirror_resolution)
-    private val fps: Button = root.findViewById(R.id.row_mirror_fps)
+    private val pin: View = root.findViewById(R.id.row_pin_policy)
+    private val resolution: View = root.findViewById(R.id.row_mirror_resolution)
+    private val fps: View = root.findViewById(R.id.row_mirror_fps)
     private val limits: TextView = root.findViewById(R.id.text_mirror_format)
     private val rates = listOf(0, 24, 30, 60, 120)
     private val pinLabels = mapOf(
@@ -33,9 +33,9 @@ internal class ReceiverOptions(root: View, private val save: ((AppSettings) -> A
         val currentSize = if (selected == MirrorResolution.CUSTOM) {
             dimensions(settings.customMirrorWidth, settings.customMirrorHeight)
         } else resolutionLabel(selected)
-        pin.text = context.getString(R.string.setting_pin_policy, context.getString(pinLabels.getValue(policy)))
-        resolution.text = context.getString(R.string.setting_mirror_resolution, currentSize)
-        fps.text = context.getString(R.string.setting_mirror_fps, rateLabel(settings.maxMirrorFps))
+        setChoice(pin, R.string.setting_pin_policy_title, context.getString(pinLabels.getValue(policy)))
+        setChoice(resolution, R.string.setting_mirror_resolution_title, currentSize)
+        setChoice(fps, R.string.setting_mirror_fps_title, rateLabel(settings.maxMirrorFps))
         limits.text = buildList {
             add(context.getString(R.string.setting_mirror_effective, format.width, format.height, format.fps))
             if (settings.lowBandwidthMirroring) add(context.getString(R.string.setting_mirror_low_bandwidth_note))
@@ -46,28 +46,10 @@ internal class ReceiverOptions(root: View, private val save: ((AppSettings) -> A
         }.joinToString("\n")
         pin.setOnClickListener {
             val policies = AirPlayPinPolicy.entries
-            val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            val help = TextView(context).apply {
-                text = context.getString(R.string.setting_pin_policy_detail)
-                setPadding(32, 16, 32, 16)
+            val options = policies.map { context.getString(pinLabels.getValue(it)) }
+            pick(R.string.setting_pin_policy_title, options, policy.ordinal) { index ->
+                save { it.copy(airPlayPinPolicy = policies[index]) }
             }
-            content.addView(help)
-            val group = android.widget.RadioGroup(context)
-            content.addView(group)
-            val dialog = AlertDialog.Builder(context).setTitle(R.string.setting_pin_policy_title)
-                .setView(content).setNegativeButton(android.R.string.cancel, null).create()
-            for (option in policies) {
-                group.addView(android.widget.RadioButton(context).apply {
-                    id = View.generateViewId()
-                    text = context.getString(pinLabels.getValue(option))
-                    isChecked = option == policy
-                    setOnClickListener {
-                        save { it.copy(airPlayPinPolicy = option) }
-                        dialog.dismiss()
-                    }
-                })
-            }
-            dialog.show()
         }
         resolution.setOnClickListener {
             val options = MirrorResolution.entries
@@ -87,9 +69,17 @@ internal class ReceiverOptions(root: View, private val save: ((AppSettings) -> A
         }
     }
 
+    private fun setChoice(row: View, label: Int, value: String) {
+        row.findViewById<TextView>(R.id.text_setting_label).setText(label)
+        row.findViewById<TextView>(R.id.text_setting_value).apply {
+            text = value
+            visibility = View.VISIBLE
+        }
+    }
+
     private fun pick(title: Int, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         AlertDialog.Builder(context).setTitle(title)
-            .setSingleChoiceItems(options.toTypedArray(), selected) { dialog, index ->
+            .setSingleChoiceItems(ArrayAdapter(context, R.layout.settings_choice_item, options), selected) { dialog, index ->
                 dialog.dismiss()
                 onSelect(index)
             }

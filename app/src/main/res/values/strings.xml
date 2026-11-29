@@ -211,7 +211,7 @@
     <string name="miracast_permission_help">Miracast needs Wi-Fi Direct access. In app settings, allow Nearby devices on Android 13 or later, or precise Location on earlier versions. Then return to Ember and select Restart.</string>
     <string name="miracast_open_app_settings">Open app settings</string>
     <string name="protocol_state_not_configured">Not configured</string>
-    <string name="protocol_detail_cast_not_configured">This build needs a Cast application ID</string>
+    <string name="protocol_detail_cast_not_configured">Receiver registration required</string>
     <string name="protocol_detail_cast_firetv">Cast is unavailable on Fire TV</string>
     <string name="action_connection_help">Connection help</string>
     <string name="help_airplay">On iPhone or iPad, open Control Center and choose Screen Mirroring. On Mac, use Screen Mirroring in Control Center. Select %1$s. If it is missing, make sure the sender and TV are on the same local network and AirPlay is enabled in Ember.\n\nReceiver status: %2$s</string>
@@ -297,4 +297,14 @@
     <string name="dlna_library_previous">Previous page</string>
     <string name="dlna_library_retry">Try again</string>
     <string name="dlna_library_unavailable">Playback could not start. Turn on the DLNA receiver and check whether Ember is already playing another stream.</string>
+    <string name="receiver_more">More</string>
+    <string name="receiver_start_all">Start all receivers</string>
+    <string name="receiver_stop_all">Stop all receivers</string>
+    <string name="protocol_detail_starting">Preparing listener and discovery</string>
+    <string name="settings_category_picture">Picture and sound</string>
+    <string name="settings_category_receivers">Receivers</string>
+    <string name="settings_category_startup">Startup</string>
+    <string name="setting_action_chevron" translatable="false">›</string>
+    <string name="ember_cast_needs_registration">This Google TV build needs a registered Ember Cast Connect receiver ID.</string>
+    <string name="ember_airplay_start_retry">Select to retry · More for help</string>
 </resources>

@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="32dp">
+        android:padding="18dp">
 
         <!-- ── Header row ──────────────────────────────────────────────── -->
         <LinearLayout
@@ -19,9 +19,9 @@
             android:baselineAligned="false"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="28dp"
+            android:layout_marginBottom="12dp"
             android:background="@drawable/ember_hero_surface"
-            android:padding="24dp">
+            android:padding="12dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -35,7 +35,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/home_title"
                     android:textColor="@color/text_primary"
-                    android:textSize="34sp"
+                    android:textSize="24sp"
                     android:fontFamily="sans-serif-medium" />
 
                 <TextView
@@ -44,7 +44,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:textColor="@color/text_secondary"
-                    android:textSize="16sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <!-- Global service state badge -->
@@ -54,8 +54,8 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:background="@drawable/focus_ring_selector"
-                android:paddingHorizontal="16dp"
-                android:paddingVertical="10dp">
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="6dp">
 
                 <View
                     android:id="@+id/dot_service_state"
@@ -70,7 +70,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/service_state_stopped"
                     android:textColor="@color/text_secondary"
-                    android:textSize="16sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -91,7 +91,7 @@
             android:layout_height="wrap_content"
             android:baselineAligned="false"
             android:orientation="horizontal"
-            android:layout_marginBottom="28dp">
+            android:layout_marginBottom="12dp">
 
             <!-- AirPlay card -->
             <include
@@ -108,8 +108,17 @@
                 layout="@layout/card_protocol_status"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginEnd="12dp" />
+                android:layout_weight="1" />
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/protocol_cards_second_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal"
+            android:layout_marginBottom="12dp">
 
             <!-- Cast card -->
             <include
@@ -130,93 +139,36 @@
 
         </LinearLayout>
 
-        <!-- ── Section: Service controls ──────────────────────────────── -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/section_controls"
-            android:textColor="@color/accent_blue"
-            android:textSize="14sp"
-            android:textAllCaps="true"
-            android:letterSpacing="0.1"
-            android:layout_marginBottom="12dp" />
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:baselineAligned="false"
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/btn_start"
+                android:id="@+id/btn_browse_library"
                 android:layout_width="wrap_content"
-                android:layout_height="56dp"
-                android:layout_marginEnd="12dp"
-                android:paddingHorizontal="24dp"
-                android:text="@string/action_start"
+                android:layout_height="44dp"
+                android:layout_marginEnd="8dp"
+                android:paddingHorizontal="14dp"
+                android:text="@string/dlna_library"
                 android:textColor="@color/ember_action_text"
                 android:textAllCaps="false"
-                android:textSize="18sp"
+                android:textSize="14sp"
                 android:background="@drawable/btn_control_selector"
-                android:focusable="true"
-                android:nextFocusRight="@id/btn_stop" />
+                android:nextFocusRight="@id/btn_receiver_more" />
 
             <Button
-                android:id="@+id/btn_stop"
+                android:id="@+id/btn_receiver_more"
                 android:layout_width="wrap_content"
-                android:layout_height="56dp"
-                android:layout_marginEnd="12dp"
-                android:paddingHorizontal="24dp"
-                android:text="@string/action_stop"
+                android:layout_height="44dp"
+                android:paddingHorizontal="14dp"
+                android:text="@string/receiver_more"
                 android:textColor="@color/ember_action_text"
                 android:textAllCaps="false"
-                android:textSize="18sp"
+                android:textSize="14sp"
                 android:background="@drawable/btn_control_selector"
-                android:focusable="true"
-                android:nextFocusLeft="@id/btn_start"
-                android:nextFocusRight="@id/btn_restart" />
-
-            <Button
-                android:id="@+id/btn_restart"
-                android:layout_width="wrap_content"
-                android:layout_height="56dp"
-                android:paddingHorizontal="24dp"
-                android:text="@string/action_restart"
-                android:textColor="@color/ember_action_text"
-                android:textAllCaps="false"
-                android:textSize="18sp"
-                android:background="@drawable/btn_control_selector"
-                android:focusable="true"
-                android:nextFocusLeft="@id/btn_stop"
-                android:nextFocusRight="@id/btn_connection_help" />
-
-            <Button
-                android:id="@+id/btn_connection_help"
-                android:layout_width="wrap_content"
-                android:layout_height="56dp"
-                android:layout_marginStart="12dp"
-                android:paddingHorizontal="20dp"
-                android:text="@string/action_connection_help"
-                android:textColor="@color/ember_action_text"
-                android:textAllCaps="false"
-                android:textSize="18sp"
-                android:background="@drawable/btn_control_selector"
-                android:focusable="true"
-                android:nextFocusLeft="@id/btn_restart" />
+                android:nextFocusLeft="@id/btn_browse_library" />
 
         </LinearLayout>
-
-        <Button
-            android:id="@+id/btn_browse_library"
-            android:layout_width="wrap_content"
-            android:layout_height="56dp"
-            android:layout_marginTop="12dp"
-            android:paddingHorizontal="24dp"
-            android:text="@string/dlna_library"
-            android:textColor="@color/ember_action_text"
-            android:textAllCaps="false"
-            android:textSize="18sp"
-            android:background="@drawable/btn_control_selector" />
-
     </LinearLayout>
 </ScrollView>

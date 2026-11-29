@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0 — see LICENSE and NOTICE.
 package app.ember.airreceiver.ui
 
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -73,9 +73,6 @@ class HomeFragment : Fragment() {
     private lateinit var cardMiracast: View
     private lateinit var cardCast: View
     private lateinit var cardDlna: View
-    private lateinit var btnStart: Button
-    private lateinit var btnStop: Button
-    private lateinit var btnRestart: Button
     private var receiverName = ""
     private var libraryDialog: DlnaLibraryDialog? = null
 
@@ -85,6 +82,7 @@ class HomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         bindViews(view)
+        arrangeReceiverTiles(view)
         configureProtocolCards()
         configureButtons()
         showDeviceName()
@@ -119,15 +117,26 @@ class HomeFragment : Fragment() {
         cardMiracast     = view.findViewById(R.id.card_miracast)
         cardCast         = view.findViewById(R.id.card_cast)
         cardDlna         = view.findViewById(R.id.card_dlna)
-        btnStart         = view.findViewById(R.id.btn_start)
-        btnStop          = view.findViewById(R.id.btn_stop)
-        btnRestart       = view.findViewById(R.id.btn_restart)
     }
 
     /**
      * Sets the static content on each protocol card: icon and protocol name.
      * The dynamic parts (state, detail text) are updated when service state changes.
      */
+    private fun arrangeReceiverTiles(root: View) {
+        if (resources.configuration.screenWidthDp < 900) return
+        val row = root.findViewById<LinearLayout>(R.id.protocol_cards_row)
+        val secondRow = root.findViewById<LinearLayout>(R.id.protocol_cards_second_row)
+        (cardMiracast.layoutParams as LinearLayout.LayoutParams).marginEnd =
+            (cardAirPlay.layoutParams as LinearLayout.LayoutParams).marginEnd
+        for (card in listOf(cardCast, cardDlna)) {
+            val params = card.layoutParams as LinearLayout.LayoutParams
+            secondRow.removeView(card)
+            row.addView(card, params)
+        }
+        secondRow.visibility = View.GONE
+    }
+
     private fun configureProtocolCards() {
         setupCard(cardAirPlay,   R.drawable.ic_airplay,  R.string.protocol_airplay, Protocol.AIRPLAY)
         setupCard(cardMiracast,  R.drawable.ic_miracast, R.string.protocol_miracast, Protocol.MIRACAST)
@@ -141,7 +150,15 @@ class HomeFragment : Fragment() {
             card.isFocusable = true
             card.setOnClickListener {
                 val state = service?.receiverState(protocol)?.value ?: return@setOnClickListener
-                val enabled = !state.isServing && state != ProtocolState.NOT_CONFIGURED
+                if (protocol == Protocol.CAST && state == ProtocolState.NOT_CONFIGURED) {
+                    AlertDialog.Builder(requireContext())
+                        .setTitle(R.string.protocol_cast)
+                        .setMessage(R.string.ember_cast_needs_registration)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
+                    return@setOnClickListener
+                }
+                val enabled = !state.isServing
                 (activity as? AirReceiverActivity)?.setReceiverEnabled(protocol, enabled)
             }
         }
@@ -154,7 +171,7 @@ class HomeFragment : Fragment() {
      * Calls [ServiceController] which sends Intent actions to [AirReceiverService].
      */
     private fun configureButtons() {
-        requireView().findViewById<Button>(R.id.btn_connection_help).setOnClickListener { showConnectionHelp() }
+        requireView().findViewById<Button>(R.id.btn_receiver_more).setOnClickListener { showReceiverActions() }
         requireView().findViewById<Button>(R.id.btn_browse_library).setOnClickListener {
             val host = activity as? AirReceiverActivity ?: return@setOnClickListener
             val browse = {
@@ -166,27 +183,32 @@ class HomeFragment : Fragment() {
             }
             if (!host.requestLocalNetworkPermissionIfNeeded(browse)) browse()
         }
-        btnStart.setOnClickListener {
-            Logger.d("User tapped Start")
-            val context = requireContext()
-            val start = { ServiceController.start(context) }
-            if ((activity as? AirReceiverActivity)?.requestLocalNetworkPermissionIfNeeded(start) != true) start()
-        }
-        btnStop.setOnClickListener {
-            Logger.d("User tapped Stop")
-            ServiceController.stop(requireContext())
-        }
-        btnRestart.setOnClickListener {
-            Logger.d("User tapped Restart")
-            val context = requireContext()
-            val restart = { ServiceController.restart(context) }
-            val host = activity as? AirReceiverActivity
-            val afterNetwork = {
-                if (service?.miracastState?.value != ProtocolState.PERMISSION_REQUIRED ||
-                    host?.requestMiracastPermissionIfNeeded(restart) != true) restart()
-            }
-            if (host?.requestLocalNetworkPermissionIfNeeded(afterNetwork) != true) afterNetwork()
-        }
+    }
+
+    private fun showReceiverActions() {
+        val context = requireContext()
+        val host = activity as? AirReceiverActivity
+        val start = { ServiceController.start(context) }
+        val restart = { ServiceController.restart(context) }
+        val actions: List<Pair<Int, () -> Unit>> = listOf(
+            R.string.receiver_start_all to {
+                if (host?.requestLocalNetworkPermissionIfNeeded(start) != true) start()
+            },
+            R.string.receiver_stop_all to { ServiceController.stop(context) },
+            R.string.action_restart to {
+                val afterNetwork = {
+                    if (service?.miracastState?.value != ProtocolState.PERMISSION_REQUIRED ||
+                        host?.requestMiracastPermissionIfNeeded(restart) != true) restart()
+                }
+                if (host?.requestLocalNetworkPermissionIfNeeded(afterNetwork) != true) afterNetwork()
+            },
+            R.string.action_connection_help to ::showConnectionHelp
+        )
+        AlertDialog.Builder(context)
+            .setTitle(R.string.receiver_more)
+            .setItems(actions.map { getString(it.first) }.toTypedArray()) { _, index -> actions[index].second() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /**
@@ -218,9 +240,11 @@ class HomeFragment : Fragment() {
             .setItems(topics.map { getString(it.first) }.toTypedArray()) { _, selected ->
                 val (title, instructions, card) = topics[selected]
                 val status = card.findViewById<TextView>(R.id.text_protocol_detail).text
+                val needsCastRegistration = card == cardCast && service?.castState?.value == ProtocolState.NOT_CONFIGURED
                 AlertDialog.Builder(requireContext())
                     .setTitle(title)
-                    .setMessage(getString(instructions, receiverName, status))
+                    .setMessage(if (needsCastRegistration) getString(R.string.ember_cast_needs_registration)
+                        else getString(instructions, receiverName, status))
                     .setPositiveButton(android.R.string.ok, null)
                     .show()
             }
@@ -292,7 +316,7 @@ class HomeFragment : Fragment() {
                     R.string.protocol_detail_disabled
                 }
             )
-            ProtocolState.STARTING -> Triple(R.string.protocol_state_starting, R.color.status_transitioning, R.string.protocol_detail_restarting)
+            ProtocolState.STARTING -> Triple(R.string.protocol_state_starting, R.color.status_transitioning, R.string.protocol_detail_starting)
             ProtocolState.ADVERTISING -> Triple(R.string.protocol_state_advertising, R.color.status_running,   R.string.protocol_detail_waiting)
             ProtocolState.CONNECTED   -> Triple(R.string.protocol_state_connected,   R.color.status_running,   R.string.protocol_detail_connected)
             ProtocolState.NEGOTIATING -> Triple(R.string.protocol_state_preparing,
@@ -307,16 +331,20 @@ class HomeFragment : Fragment() {
                 R.string.protocol_state_not_configured, R.color.status_disabled,
                 R.string.protocol_detail_cast_not_configured
             )
-            ProtocolState.ERROR       -> Triple(R.string.protocol_state_error,       R.color.status_stopped,   R.string.protocol_detail_error)
+            ProtocolState.ERROR -> Triple(
+                R.string.protocol_state_error, R.color.status_stopped,
+                if (card == cardAirPlay) R.string.ember_airplay_start_retry else R.string.protocol_detail_error
+            )
         }
 
         if (card.isClickable) {
             val name = card.findViewById<TextView>(R.id.text_protocol_name)?.text
-            val turnOff = state.isServing || state == ProtocolState.NOT_CONFIGURED
-            card.contentDescription = getString(
-                if (turnOff) R.string.protocol_tile_turn_off else R.string.protocol_tile_turn_on,
-                name, getString(stateRes)
-            )
+            card.contentDescription = if (state == ProtocolState.NOT_CONFIGURED) {
+                getString(R.string.ember_cast_needs_registration)
+            } else {
+                getString(if (state.isServing) R.string.protocol_tile_turn_off else R.string.protocol_tile_turn_on,
+                    name, getString(stateRes))
+            }
         }
         stateText.setText(stateRes)
         detail.setText(detailRes)

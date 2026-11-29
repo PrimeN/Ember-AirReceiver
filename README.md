@@ -80,6 +80,6 @@ Gradle writes APKs under `app/build/outputs/apk/`. To enable Cast Connect in a
 Google TV build, provide a registered ID through `AIRRECEIVER_CAST_APP_ID` or
 the `airreceiver.castAppId` Gradle property.
 
-On GitHub, **Build APKs** automatically uploads a signed release APK for each TV flavor on `beta` and `main`. The workflow can also be run manually from either branch. Configure `EMBER_KEYSTORE_BASE64`, `EMBER_KEYSTORE_PASSWORD`, `EMBER_KEY_ALIAS`, and `EMBER_KEY_PASSWORD` in Actions secrets. For Cast Connect, register Ember's Google TV receiver for package `app.ember.airreceiver` and set the registered application ID in the `AIRRECEIVER_CAST_APP_ID` Actions repository variable. Use the registered sender setup for compatibility testing.
+On GitHub, **Build APKs** automatically uploads a signed release APK for each TV flavor on `beta` and `main`. The workflow can also be run manually from either branch. Configure `EMBER_KEYSTORE_BASE64`, `EMBER_KEYSTORE_PASSWORD`, `EMBER_KEY_ALIAS`, and `EMBER_KEY_PASSWORD` in Actions secrets. For Cast Connect, register Ember's Google TV receiver for package `app.ember.airreceiver` and set the registered application ID in the `AIRRECEIVER_CAST_APP_ID` Actions repository variable. Follow the registered sender setup for compatibility testing. [Cast Connect receiver setup](https://developers.google.com/cast/docs/android_tv_receiver)
 
 [License](LICENSE) · [Privacy policy](PRIVACY.md)

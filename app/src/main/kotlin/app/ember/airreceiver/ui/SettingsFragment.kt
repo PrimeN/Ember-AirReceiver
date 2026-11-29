@@ -48,13 +48,7 @@ class SettingsFragment : Fragment() {
 
     private lateinit var settingsRepository: SettingsRepository
 
-    // Section header TextViews — set via include layout tag IDs
-    private lateinit var headerDisplay: TextView
-    private lateinit var headerProtocols: TextView
-    private lateinit var headerAirPlay: TextView
-    private lateinit var headerService: TextView
-    private lateinit var headerDeveloper: TextView
-    private lateinit var headerAbout: TextView
+    private var selectedCategory = 0
 
     // Settings rows
     private lateinit var rowDisplayName: LinearLayout
@@ -86,7 +80,7 @@ class SettingsFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         settingsRepository = SettingsRepository(requireContext())
         bindViews(view)
-        setSectionTitles()
+        installCategories(view, savedInstanceState?.getInt("settings_category") ?: selectedCategory)
         setRowLabels()
         loadAndPopulate()
     }
@@ -94,16 +88,6 @@ class SettingsFragment : Fragment() {
     // ─── View Binding ────────────────────────────────────────────────────────
 
     private fun bindViews(view: View) {
-        // Each header is an <include> of settings_section_header.xml (a bare
-        // TextView). The include's android:id IS the TextView's id, so look it up
-        // directly — no nested lookup.
-        headerDisplay   = view.findViewById(R.id.header_display)
-        headerProtocols = view.findViewById(R.id.header_protocols)
-        headerAirPlay   = view.findViewById(R.id.header_airplay)
-        headerService   = view.findViewById(R.id.header_service)
-        headerDeveloper = view.findViewById(R.id.header_developer)
-        headerAbout     = view.findViewById(R.id.header_about)
-
         rowDisplayName      = view.findViewById(R.id.row_display_name)
         textDisplayNameValue = view.findViewById(R.id.text_display_name_value)
         rowAirPlay          = view.findViewById(R.id.row_airplay)
@@ -127,14 +111,56 @@ class SettingsFragment : Fragment() {
         rowReset            = view.findViewById(R.id.row_reset)
     }
 
-    /** Sets all section header titles from string resources. */
-    private fun setSectionTitles() {
-        headerDisplay.setText(R.string.settings_section_display)
-        headerProtocols.setText(R.string.settings_section_protocols)
-        headerAirPlay.setText(R.string.settings_section_airplay)
-        headerService.setText(R.string.settings_section_service)
-        headerDeveloper.setText(R.string.settings_section_developer)
-        headerAbout.setText(R.string.settings_section_about)
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("settings_category", selectedCategory)
+    }
+
+    private fun installCategories(root: View, initial: Int) {
+        val bar = root.findViewById<LinearLayout>(R.id.settings_category_bar)
+        val scroll = root.findViewById<android.widget.ScrollView>(R.id.settings_options_scroll)
+        val categories = listOf(
+            R.string.settings_category_picture to R.id.category_display,
+            R.string.settings_category_receivers to R.id.category_protocols,
+            R.string.settings_section_airplay to R.id.category_airplay,
+            R.string.settings_category_startup to R.id.category_service,
+            R.string.settings_section_about to R.id.category_about
+        )
+        val panels = categories.map { root.findViewById<View>(it.second) }
+        val chips = categories.map { (label, _) ->
+            TextView(root.context).apply {
+                id = View.generateViewId()
+                setText(label)
+                textSize = 14f
+                setTextColor(root.context.getColorStateList(R.color.ember_nav_text))
+                setBackgroundResource(R.drawable.nav_item_selector)
+                gravity = android.view.Gravity.CENTER
+                isFocusable = true
+                val pad = (12 * resources.displayMetrics.density).toInt()
+                setPadding(pad, 0, pad, 0)
+                bar.addView(this, LinearLayout.LayoutParams(-2, (40 * resources.displayMetrics.density).toInt()).apply {
+                    marginEnd = (6 * resources.displayMetrics.density).toInt()
+                })
+            }
+        }
+        fun show(index: Int) {
+            if (selectedCategory != index) scroll.scrollTo(0, 0)
+            selectedCategory = index
+            panels.forEachIndexed { position, panel -> panel.visibility = if (position == index) View.VISIBLE else View.GONE }
+            chips.forEachIndexed { position, chip -> chip.isSelected = position == index }
+        }
+        chips.forEachIndexed { index, chip ->
+            chip.setOnFocusChangeListener { _, focused -> if (focused) show(index) }
+            chip.setOnClickListener {
+                show(index)
+                val focusable = arrayListOf<View>()
+                panels[index].addFocusables(focusable, View.FOCUS_DOWN)
+                focusable.firstOrNull()?.requestFocus()
+            }
+        }
+        show(initial.coerceIn(categories.indices))
+        root.findViewById<View>(R.id.row_safe_area)
+            .findViewById<TextView>(R.id.text_setting_label).setText(R.string.ember_safe_area)
     }
 
     /** Sets all row labels and subtitles from string resources. */
@@ -231,6 +257,18 @@ class SettingsFragment : Fragment() {
         receiverRows.forEach { (protocol, row) ->
             if (protocol == Protocol.CAST && BuildConfig.FLAVOR != "googletv") {
                 row.visibility = View.GONE
+                return@forEach
+            }
+            if (protocol == Protocol.CAST && BuildConfig.CAST_APP_ID.isBlank()) {
+                configureToggleRow(row, R.string.setting_cast_enabled, R.string.protocol_detail_cast_not_configured)
+                row.findViewById<View>(R.id.switch_setting).visibility = View.GONE
+                row.setOnClickListener {
+                    androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                        .setTitle(R.string.protocol_cast)
+                        .setMessage(R.string.ember_cast_needs_registration)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
+                }
                 return@forEach
             }
             setToggleListener(row) { enabled ->
