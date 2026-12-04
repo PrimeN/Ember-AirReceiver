@@ -67,6 +67,10 @@ and download the artifact for your TV. Unzip the artifact and install its APK.
 3. Select the receiver name shown in Ember. For local DLNA libraries, turn on
    the DLNA tile and select **Browse media libraries** on Home.
 
+Use DLNA on a network where you trust the controllers. A controller can supply
+HTTP or HTTPS media URLs, including addresses hosted elsewhere on your local
+network. You can turn DLNA off from its Home tile when you do not need it.
+
 ## Build
 
 Install JDK 17, Android SDK platform 35, Build Tools 35.0.0, NDK 28.2.13676358,

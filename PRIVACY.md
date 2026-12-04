@@ -34,6 +34,8 @@ Ember AirReceiver receives media and screen mirroring on your television.
 | A media URL supplied for playback | HTTP or HTTPS, including media playlists and segments where applicable | The media host receives the request, including the public-facing IP address or local address used by the TV, the requested path and query, and ordinary request headers. Sender-mediated playback can fetch playlists through the sender. |
 | A library request initiated from Ember | Local device discovery, library description and browse requests | Local media servers receive the browse request and can see the TV’s network address. If you select a media item, its host receives the playback request. |
 
+DLNA controllers can supply HTTP(S) media URLs on the local network so Ember can play files from local media servers. Enable DLNA on networks where you trust the controllers.
+
 Use the receiver tiles or Settings to stop advertising a particular service. Stop all receivers to end Ember's receiver advertisements. Opening the Privacy policy link hands the web address to your browser.
 
 ## 3. What is stored on the television, and where
