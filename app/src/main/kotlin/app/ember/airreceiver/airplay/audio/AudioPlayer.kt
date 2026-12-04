@@ -8,9 +8,6 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import app.ember.airreceiver.airplay.rtsp.AudioCodec
 import app.ember.airreceiver.util.Logger
-import javax.crypto.Cipher
-import javax.crypto.spec.IvParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * AudioPlayer — Decrypts and plays the AirPlay audio stream.
@@ -41,9 +38,7 @@ class AudioPlayer {
 
     // RAOP audio is AES-128-CBC: whole 16-byte blocks per packet (fresh IV each packet), trailing
     // partial block in cleartext. Cipher reused; key/IV null for unencrypted streams.
-    private val cbcCipher = Cipher.getInstance("AES/CBC/NoPadding")
-    private var aesKeySpec: SecretKeySpec? = null
-    private var aesIvSpec: IvParameterSpec? = null
+    private var packetCipher: AudioCbcPacketCipher? = null
 
     @Volatile
     private var isInitialized = false
@@ -215,8 +210,7 @@ class AudioPlayer {
             runCatching { alac?.close() }
             alac = null
             audioTrack = null
-            aesKeySpec = null
-            aesIvSpec = null
+            packetCipher = null
             isInitialized = false
             nextSequenceAfterFlush = null
             decodeAttempts = 0
@@ -238,8 +232,7 @@ class AudioPlayer {
      * @param iv  16-byte initialization vector (re-applied per packet)
      */
     private fun initializeCipher(key: ByteArray, iv: ByteArray) {
-        aesKeySpec = SecretKeySpec(key, "AES")
-        aesIvSpec = IvParameterSpec(iv)
+        packetCipher = AudioCbcPacketCipher(key, iv)
         Logger.d("AES-128-CBC cipher initialized")
     }
 
@@ -305,17 +298,7 @@ class AudioPlayer {
      * @param data The encrypted bytes to decrypt.
      * @return The decrypted bytes (same length as input).
      */
-    private fun decrypt(data: ByteArray): ByteArray {
-        val key = aesKeySpec ?: return data        // unencrypted stream → pass-through
-        val iv = aesIvSpec ?: return data
-        // RAOP: AES-128-CBC over whole 16-byte blocks; trailing < 16 bytes stay cleartext. Fresh IV per packet.
-        val encryptedLen = (data.size / 16) * 16
-        if (encryptedLen == 0) return data
-        cbcCipher.init(Cipher.DECRYPT_MODE, key, iv)
-        val out = data.copyOf()
-        cbcCipher.doFinal(data, 0, encryptedLen, out, 0)
-        return out
-    }
+    private fun decrypt(data: ByteArray): ByteArray = packetCipher?.decrypt(data) ?: data
 
     /**
      * Samples ALAC decode success over the first frames and decides once whether the stream key is

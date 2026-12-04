@@ -19,9 +19,6 @@ import java.nio.ByteBuffer
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.LockSupport
-import javax.crypto.Cipher
-import javax.crypto.spec.IvParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * AudioPlaybackEngine — Decrypts, decodes and plays the queued audio frames.
@@ -61,16 +58,11 @@ internal class AudioPlaybackEngine(
 ) {
 
     private val focus = PlaybackFocus()
-    private val key = SecretKeySpec(MirrorCrypto.audioKey(aesKey, ecdhSecret), "AES")
-    private val iv = IvParameterSpec(aesIv.copyOf(16))
+    private val packetCipher = AudioCbcPacketCipher(MirrorCrypto.audioKey(aesKey, ecdhSecret), aesIv.copyOf(16))
 
     // Playback gain (0..1), set from the sender's AirPlay volume. Applied to the AudioTrack and
     // re-applied if the track is recreated. Starts at full.
     @Volatile private var volumeGain = 1f
-
-    // Reused across packets: decryptPacket runs only on the playback thread, so one Cipher
-    // instance is safe and avoids a Cipher.getInstance allocation on every packet (~92/s).
-    private val cbcCipher = Cipher.getInstance("AES/CBC/NoPadding")
 
     private var codec: MediaCodec? = null
     private var softwareDecoder = false
@@ -103,7 +95,7 @@ internal class AudioPlaybackEngine(
                         StreamStats.audioOutputDelayMs = null
                         continue
                     }
-                    val decrypted = decryptPacket(payload.payload)
+                    val decrypted = packetCipher.decrypt(payload.payload)
                     val ptsUs = presentationNanos(payload.rtpTime)?.div(1000) ?: 0L
                     if (alac != null) playAlacFrame(decrypted, ptsUs) else decodeWithRecovery(decrypted, ptsUs)
                 } catch (e: Exception) {
@@ -130,16 +122,6 @@ internal class AudioPlaybackEngine(
         val pcm = alac?.decode(frame) ?: return
         if (firstPcm) { Logger.i("Audio: first decoded ALAC PCM (${pcm.size}B) → AudioTrack"); firstPcm = false }
         writePcm(pcm, ptsUs)
-    }
-
-    /** AES-128-CBC decrypt the whole-block portion; the trailing < 16 bytes stay cleartext. */
-    private fun decryptPacket(payload: ByteArray): ByteArray {
-        val encryptedLen = (payload.size / 16) * 16
-        if (encryptedLen == 0) return payload
-        cbcCipher.init(Cipher.DECRYPT_MODE, key, iv)   // fresh IV per packet (RAOP)
-        val out = payload.copyOf()
-        cbcCipher.doFinal(payload, 0, encryptedLen, out, 0)
-        return out
     }
 
     private fun decodeFrame(aac: ByteArray, ptsUs: Long) {
