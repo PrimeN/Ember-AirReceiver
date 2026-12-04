@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 — see LICENSE and NOTICE.
 package app.ember.airreceiver.airplay.audio
 
+import app.ember.airreceiver.airplay.pairing.MirrorCrypto
+import java.util.concurrent.TimeUnit
 import android.media.AudioManager
 import app.ember.airreceiver.airplay.StreamStats
 import app.ember.airreceiver.util.Logger
@@ -91,15 +93,15 @@ class AudioStreamServer(
     }
 
     // Decoder + AudioTrack + crypto — owned and released by the playback thread alone.
+    private val packetCipher = AudioCbcPacketCipher(MirrorCrypto.audioKey(aesKey, ecdhSecret), aesIv.copyOf(16))
     private val playback = AudioPlaybackEngine(
-        aesKey = aesKey,
-        ecdhSecret = ecdhSecret,
-        aesIv = aesIv,
         sampleRate = sampleRate,
         channels = channels,
         codecType = codecType,
         framesPerPacket = framesPerPacket,
-        frameQueue = frameQueue,
+        nextFrame = { frameQueue.poll(200, TimeUnit.MILLISECONDS) },
+        hasPendingFlush = { frameQueue.peek() === AudioReorderBuffer.FLUSH },
+        decryptPacket = packetCipher::decrypt,
         presentationNanos = ::presentationNanos,
         isRunning = { running }
     )

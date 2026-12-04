@@ -33,8 +33,7 @@
 | Receiver controls | Start or stop each available receiver from its Home tile and choose whether to start receivers when Ember opens. |
 | Playback settings | Configure AirPlay PINs, sender handoff, fullscreen and audio approval, picture safe area, mirroring resolution and maximum FPS. |
 
-Mirroring and discovery depend on the sender, TV hardware and network. Protected
-AirPlay video and buffered AirPlay 2 audio are currently unsupported. Cast Connect is available in Google TV builds with a registered receiver ID.
+Mirroring and discovery depend on the sender, TV hardware and network. Protected AirPlay video is unsupported. AirPlay 2 buffered audio supports compatible stereo AAC-LC and 16-bit ALAC senders using the TV’s local playback clock. Cast Connect is available in Google TV builds with a registered receiver ID.
 
 ## Screenshots
 

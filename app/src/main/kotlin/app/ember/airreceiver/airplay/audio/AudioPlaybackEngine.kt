@@ -13,11 +13,8 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import app.ember.airreceiver.airplay.StreamStats
-import app.ember.airreceiver.airplay.pairing.MirrorCrypto
 import app.ember.airreceiver.util.Logger
 import java.nio.ByteBuffer
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.LockSupport
 
 /**
@@ -39,26 +36,24 @@ import java.util.concurrent.locks.LockSupport
  * block then releases the codec, the ALAC decoder and the AudioTrack.
  *
  * Example:
- *   val engine = AudioPlaybackEngine(aesKey, ecdhSecret, aesIv, 44100, 2, 8, 480, queue) { running }
+ *   val engine = AudioPlaybackEngine(44100, 2, 8, 480, nextFrame, hasPendingFlush) { running }
  *   scope.launch(Dispatchers.IO) { engine.runPlayback() }
  */
 internal class AudioPlaybackEngine(
-    aesKey: ByteArray,
-    ecdhSecret: ByteArray,
-    aesIv: ByteArray,
     private val sampleRate: Int,
     private val channels: Int,
     private val codecType: Int,
     private val framesPerPacket: Int,
-    /** Bounded jitter buffer filled by the receive thread. */
-    private val frameQueue: ArrayBlockingQueue<RealtimeAudioFrame>,
+    private val nextFrame: () -> RealtimeAudioFrame?,
+    private val hasPendingFlush: () -> Boolean,
+    private val decryptPacket: (ByteArray) -> ByteArray = { it },
     /** True while the audio session is running — the playback loop stops when it turns false. */
     private val presentationNanos: (Int) -> Long? = { null },
+    private val onPlaybackFailed: () -> Unit = {},
     private val isRunning: () -> Boolean
 ) {
 
     private val focus = PlaybackFocus()
-    private val packetCipher = AudioCbcPacketCipher(MirrorCrypto.audioKey(aesKey, ecdhSecret), aesIv.copyOf(16))
 
     // Playback gain (0..1), set from the sender's AirPlay volume. Applied to the AudioTrack and
     // re-applied if the track is recreated. Starts at full.
@@ -86,7 +81,7 @@ internal class AudioPlaybackEngine(
             initDecoder()
             if (alac != null) initAudioTrack()
             while (isRunning()) {
-                val payload = frameQueue.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                val payload = nextFrame() ?: continue
                 try {
                     if (payload === AudioReorderBuffer.FLUSH) {
                         // A fresh track starts a new playback-head epoch for the new RTP timeline.
@@ -95,7 +90,7 @@ internal class AudioPlaybackEngine(
                         StreamStats.audioOutputDelayMs = null
                         continue
                     }
-                    val decrypted = packetCipher.decrypt(payload.payload)
+                    val decrypted = decryptPacket(payload.payload)
                     val ptsUs = presentationNanos(payload.rtpTime)?.div(1000) ?: 0L
                     if (alac != null) playAlacFrame(decrypted, ptsUs) else decodeWithRecovery(decrypted, ptsUs)
                 } catch (e: Exception) {
@@ -103,7 +98,10 @@ internal class AudioPlaybackEngine(
                 }
             }
         } catch (e: Exception) {
-            if (isRunning()) Logger.e("Audio playback error", e)
+            if (isRunning()) {
+                Logger.e("Audio playback error", e)
+                onPlaybackFailed()
+            }
         } finally {
             // Release on the same thread that used the codec — never cross-thread (avoids SIGABRT).
             runCatching { codec?.stop() }
@@ -276,7 +274,7 @@ internal class AudioPlaybackEngine(
     }
 
     private fun writingAllowed(): Boolean =
-        isRunning() && frameQueue.peek() !== AudioReorderBuffer.FLUSH
+        isRunning() && !hasPendingFlush()
 
     private fun awaitPresentation(track: AudioTrack, ptsNanos: Long): Boolean {
         while (writingAllowed() && focus.acquire()) {

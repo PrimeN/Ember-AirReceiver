@@ -5,6 +5,7 @@ package app.ember.airreceiver.airplay.mirror
 import android.view.Surface
 import app.ember.airreceiver.airplay.StreamSupport
 import app.ember.airreceiver.airplay.audio.AudioStreamServer
+import app.ember.airreceiver.airplay.audio.BufferedAudioFormat
 import app.ember.airreceiver.airplay.audio.BufferedAudioServer
 import app.ember.airreceiver.airplay.nowplaying.NowPlayingState
 import app.ember.airreceiver.airplay.timing.AirPlayNtpClient
@@ -96,6 +97,19 @@ internal class AirPlayMirrorSession(
         mirrorAesKey = aesKey
         mirrorEcdhSecret = ecdhSecret
         mirrorAesIv = aesIv
+        val port = startEventChannel()
+        val ntp = AirPlayNtpClient(remoteAddress, senderTimingPort).also { ntpClient = it; it.start(scope) }
+        Logger.i("Mirror keys set; eventPort=$port timingPort=${ntp.localPort} (sender timing $senderTimingPort)")
+        return port to ntp.localPort
+    }
+
+    internal fun startBufferedEvents(peer: java.net.InetAddress): Int {
+        releaseSession()
+        mirrorPeer = peer
+        return startEventChannel()
+    }
+
+    private fun startEventChannel(): Int {
         // Explicit IPv4 wildcard — see RtspHandler.bindRtspSocket() for why.
         val event = ServerSocket(0, 50, java.net.InetAddress.getByName("0.0.0.0"))
         eventSocket = event
@@ -116,10 +130,7 @@ internal class AirPlayMirrorSession(
                 eventClientSocket = null
             }
         }
-        // AirPlay 2 NTP is receiver-initiated: poll the sender's timing port so macOS proceeds.
-        val ntp = AirPlayNtpClient(remoteAddress, senderTimingPort).also { ntpClient = it; it.start(scope) }
-        Logger.i("Mirror keys set; eventPort=${event.localPort} timingPort=${ntp.localPort}")
-        return event.localPort to ntp.localPort
+        return event.localPort
     }
 
     /**
@@ -212,8 +223,8 @@ internal class AirPlayMirrorSession(
     internal fun stopMirrorAudio() {
         audioServer?.stop()
         audioServer = null
-        nowPlaying.audioPlaying = false
-        nowPlaying.clearNowPlayingMetadata()
+        nowPlaying.audioPlaying = bufferedAudioServer != null
+        if (!nowPlaying.audioPlaying) nowPlaying.clearNowPlayingMetadata()
         nowPlaying.emitNowPlaying()
         Logger.i("Mirror audio stream stopped (video mirroring continues)")
     }
@@ -226,33 +237,58 @@ internal class AirPlayMirrorSession(
         Logger.i("Mirror video stream stopped (audio playback continues)")
     }
 
-    /** Starts the AirPlay 2 buffered audio-only stream (type 103, audio-only senders → TV); returns its TCP port. */
-    internal fun startBufferedAudio(): Int {
-        onSenderNameChanged("AirPlay")
-        onStreamSetup(103)
+    @Synchronized
+    internal fun startBufferedAudio(format: BufferedAudioFormat, peer: java.net.InetAddress): Int {
         bufferedAudioServer?.stop()
-        val server = BufferedAudioServer().also { bufferedAudioServer = it; it.start(scope) }
-        nowPlaying.audioPlaying = true   // buffered audio (type 103) is always audio-only
-        // The connection is accepted so the sender does not abort, but the buffered playback path
-        // is not built yet. Tell the user instead of showing a silent, blank now-playing card.
-        nowPlaying.npNotice = StreamSupport.noticeFor(StreamSupport.TYPE_BUFFERED_AUDIO)
+        lateinit var server: BufferedAudioServer
+        server = BufferedAudioServer(
+            format, peer,
+            onFinished = { finishBufferedAudio(server, failed = false) },
+            onPlaybackFailed = { finishBufferedAudio(server, failed = true) }
+        )
+        bufferedAudioServer = server
+        onSenderNameChanged("AirPlay")
+        onStreamSetup(StreamSupport.TYPE_BUFFERED_AUDIO)
+        nowPlaying.audioPlaying = true
+        nowPlaying.npNotice = null
         nowPlaying.emitNowPlaying()
         if (mirrorServer == null) {
             onVideoSessionChanged(false)
             onStateChanged(ProtocolState.CONNECTED)
         }
-        Logger.i("Buffered audio server started: dataPort=${server.dataPort} (accepted; playback not yet supported)")
+        server.setVolume(volume)
+        server.start(scope)
         return server.dataPort
     }
 
-    /** Stops the buffered audio-only stream (type 103 TEARDOWN). */
+    @Synchronized
+    private fun finishBufferedAudio(server: BufferedAudioServer, failed: Boolean) {
+        if (bufferedAudioServer !== server) return
+        if (failed && audioServer == null && mirrorServer == null) {
+            bufferedAudioServer = null
+            nowPlaying.npNotice = StreamSupport.Notice.BUFFERED_AUDIO_UNSUPPORTED
+            nowPlaying.emitNowPlaying()
+        } else {
+            stopBufferedAudio()
+            if (audioServer == null && mirrorServer == null) onStateChanged(ProtocolState.ERROR)
+        }
+    }
+
+    @Synchronized
     internal fun stopBufferedAudio() {
         bufferedAudioServer?.stop()
         bufferedAudioServer = null
-        nowPlaying.audioPlaying = false
-        nowPlaying.clearNowPlayingMetadata()
+        nowPlaying.audioPlaying = audioServer != null
+        if (!nowPlaying.audioPlaying) nowPlaying.clearNowPlayingMetadata()
         nowPlaying.emitNowPlaying()
-        Logger.i("Buffered audio stream stopped")
+    }
+
+    internal fun setBufferedRate(rate: Int, timestamp: Int?) {
+        bufferedAudioServer?.setRate(rate, timestamp)
+    }
+
+    internal fun flushBuffered(fromTime: Int?, fromSequence: Int?, untilTime: Int?, untilSequence: Int?) {
+        bufferedAudioServer?.flush(fromTime, fromSequence, untilTime, untilSequence)
     }
 
     /** Applies the volume the sender set (AirPlay dB) to the mirror audio server. */
@@ -261,6 +297,7 @@ internal class AirPlayMirrorSession(
     internal fun setVolume(volume: Float) {
         this.volume = volume
         audioServer?.setVolume(volume)
+        bufferedAudioServer?.setVolume(volume)
     }
 
     // ─── Teardown ────────────────────────────────────────────────────────────

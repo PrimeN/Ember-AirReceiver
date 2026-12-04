@@ -9,8 +9,7 @@ import app.ember.airreceiver.util.Logger
  * RtspDeviceInfoHandler — answers the "who are you?" and "are you still there?" endpoints.
  *
  * WHAT: Serves `GET /info` (receiver identity and capabilities), `GET /server-info` (the legacy
- * identity plist), `POST /feedback` (the sender's health check) and the buffered-audio control
- * verbs (`SETRATEANCHORTIME`, `SETPEERS`, `FLUSHBUFFERED`).
+ * identity plist) and `POST /feedback` (the sender's health check).
  *
  * WHY: These endpoints do not drive the media pipeline — they tell the sender what the receiver
  * can do and keep the session alive. Grouping them here keeps the acknowledgement logic in one
@@ -99,20 +98,4 @@ internal class RtspDeviceInfoHandler(
         else -> value.javaClass.simpleName
     }
 
-    /**
-     * Acknowledges an AirPlay 2 buffered-audio control verb (SETRATEANCHORTIME / SETPEERS /
-     * FLUSHBUFFERED). Returning 200 keeps an audio-only session alive (a 501 would make macOS abort).
-     */
-    internal fun handleBufferedControl(request: RtspRequest, label: String): RtspResponse {
-        val n = request.bodyBytes.size
-        if (n > 0) {
-            runCatching {
-                val p = PlistCodec.decode(request.bodyBytes)
-                Logger.d("$label body ($n B): " + p.entries.joinToString { (k, v) ->
-                    "$k=" + describeValue(v)
-                })
-            }.onFailure { Logger.d("$label body ($n B, non-plist)") }
-        }
-        return RtspResponse(200, "OK", protocol = request.responseProtocol())
-    }
 }

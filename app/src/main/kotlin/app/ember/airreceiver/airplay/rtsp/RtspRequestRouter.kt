@@ -57,11 +57,10 @@ internal class RtspRequestRouter(
             "SET_PARAMETER" -> parameterHandler.handleSetParameter(request)
             "FLUSH"         -> handleFlush(request)
             "PAUSE"         -> verbs.handlePauseInternal(request)
-            // AirPlay 2 buffered-audio control verbs. Acknowledge them (a 501 would abort audio-only
-            // playback) and log their bodies so the anchor/rate/peer formats can be implemented.
-            "SETRATEANCHORTIME", "SETRATEANCHORTIM" -> deviceInfoHandler.handleBufferedControl(request, "SETRATEANCHORTIME")
-            "SETPEERS", "SETPEERSX"                 -> deviceInfoHandler.handleBufferedControl(request, "SETPEERS")
-            "FLUSHBUFFERED"                         -> deviceInfoHandler.handleBufferedControl(request, "FLUSHBUFFERED")
+            "SETRATEANCHORTIME", "SETRATEANCHORTIM", "SETRATEANCHORTI", "SETRATEANCHORI" ->
+                mirrorHandler.handleBufferedControl(request, flush = false)
+            "SETPEERS", "SETPEERSX" -> RtspResponse(200, "OK", protocol = request.responseProtocol())
+            "FLUSHBUFFERED" -> mirrorHandler.handleBufferedControl(request, flush = true)
             "PUT"           -> verbs.handlePhotoPutInternal(request)
             "DELETE"        -> verbs.handlePhotoDeleteInternal(request)
             // AirPlay 2 handshake is HTTP-style (GET/POST with bodies) over the RTSP socket.

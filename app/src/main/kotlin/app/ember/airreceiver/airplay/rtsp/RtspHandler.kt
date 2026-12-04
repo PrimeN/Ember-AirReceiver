@@ -192,7 +192,12 @@ open class RtspHandler internal constructor(
                 },
                 onMirrorStreamStart = { mirror?.startMirrorStream(it) ?: onMirrorStreamStart(it) },
                 onMirrorAudioStart = { sr, ch, ct, spf -> mirror?.startMirrorAudio(sr, ch, ct, spf) ?: onMirrorAudioStart(sr, ch, ct, spf) },
-                onBufferedAudioStart = { mirror?.startBufferedAudio() ?: onBufferedAudioStart() },
+                onBufferedAudioStart = { format, peer -> mirror?.startBufferedAudio(format, peer) ?: onBufferedAudioStart() },
+                onBufferedEventsStart = { mirror?.startBufferedEvents(it) ?: 0 },
+                onBufferedRate = { rate, timestamp -> if (owns()) mirror?.setBufferedRate(rate, timestamp) },
+                onBufferedFlush = { fromTime, fromSequence, untilTime, untilSequence ->
+                    if (owns()) mirror?.flushBuffered(fromTime, fromSequence, untilTime, untilSequence)
+                },
                 admitPlayback = ::activate,
                 approveAudioOnly = approveAudioOnly
             )

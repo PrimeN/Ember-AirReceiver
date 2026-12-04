@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 — see LICENSE and NOTICE.
 package app.ember.airreceiver.airplay.rtsp
 
+import app.ember.airreceiver.airplay.audio.BufferedAudioFormat
+import app.ember.airreceiver.airplay.audio.BufferedAudioServer
 import app.ember.airreceiver.airplay.StreamSupport
 import app.ember.airreceiver.airplay.pairing.FairPlay
 import app.ember.airreceiver.airplay.pairing.PlistCodec
@@ -34,7 +36,10 @@ internal class RtspMirrorHandler(
     private val onMirrorAudioStart: (sampleRate: Int, channels: Int, codecType: Int, framesPerPacket: Int) -> Pair<Int, Int>,
     private val admitPlayback: () -> Boolean = { true },
     private val approveAudioOnly: (String) -> Boolean = { true },
-    private val onBufferedAudioStart: () -> Int
+    private val onBufferedAudioStart: (BufferedAudioFormat, java.net.InetAddress) -> Int,
+    private val onBufferedEventsStart: (java.net.InetAddress) -> Int = { 0 },
+    private val onBufferedRate: (Int, Int?) -> Unit = { _, _ -> },
+    private val onBufferedFlush: (Int?, Int?, Int?, Int?) -> Unit = { _, _, _, _ -> }
 ) {
 
     // ─── Shared session state (see [RtspSessionState]) ──────────────────────
@@ -114,6 +119,14 @@ internal class RtspMirrorHandler(
             }
 
             val streams = req["streams"] as? List<*>
+            if (ekey == null && streams == null && req["timingProtocol"] == "PTP") {
+                val peer = currentRemoteAddress ?: error("SETUP without remote address")
+                val eventPort = onBufferedEventsStart(peer)
+                if (eventPort > 0) {
+                    response["eventPort"] = eventPort.toLong()
+                    response["timingPort"] = 0L
+                }
+            }
             if (audioOnlyMode && streams?.any { ((it as? Map<*, *>)?.get("type") as? Number)?.toInt() == 110 } == true) {
                 return RtspResponse(461, "Unsupported Transport", protocol = request.responseProtocol())
             }
@@ -127,8 +140,16 @@ internal class RtspMirrorHandler(
                             val codec = ((stream as? Map<*, *>)?.get("ct") as? Number)?.toInt()
                             codec == 2 || codec == 4
                         })
-                if ((video || audio) && !sessionState.mirrorKeysReady) {
+                if ((video || (audioEnabled && 96 in types)) && !sessionState.mirrorKeysReady) {
                     return RtspResponse(455, "Session unavailable", protocol = request.responseProtocol())
+                }
+                if (audioEnabled && StreamSupport.TYPE_BUFFERED_AUDIO in types && !video && 96 !in types &&
+                    streams.none { item ->
+                        val stream = item as? Map<*, *> ?: return@none false
+                        (stream["type"] as? Number)?.toInt() == StreamSupport.TYPE_BUFFERED_AUDIO &&
+                            BufferedAudioFormat.fromSetup(stream) != null
+                    }) {
+                    return RtspResponse(461, "Unsupported Audio Format", protocol = request.responseProtocol())
                 }
                 if (audioOnly && !sessionState.audioModeApproved) {
                     val sender = request.headers["User-Agent"]?.substringBefore("/") ?: ""
@@ -169,22 +190,16 @@ internal class RtspMirrorHandler(
                             mapOf("type" to 96L, "dataPort" to dataPort.toLong(), "controlPort" to controlPort.toLong())
                         }
                         StreamSupport.TYPE_BUFFERED_AUDIO -> {
-                            // Buffered (audio-only) AirPlay 2 — accepted + instrumented. The playback
-                            // path is not built yet, so the session surfaces a notice (see
-                            // AirPlayMirrorSession.startBufferedAudio / StreamSupport). The stream is
-                            // AirPlay transport-encrypted (session keys), not content DRM. Stream fields
-                            // (codec ct, audioFormat, shk/shiv, latencies) are logged for reference.
-                            Logger.d("buffered audio stream type=103 dict: " + stream.entries.joinToString { (k, v) ->
-                                "$k=" + when (v) { is ByteArray -> "${v.size}B"; is List<*> -> "list[${v.size}]"; else -> v.toString() }
-                            })
-                            if (!audioEnabled) {
-                                Logger.i("buffered audio (type=103) ignored (audio disabled in settings)")
-                                return@mapNotNull null
-                            }
-                            val dataPort = onBufferedAudioStart()
-                            activeStreamTypes.add(103)
-                            Logger.i("buffered audio stream type=103 dataPort=$dataPort")
-                            mapOf("type" to 103L, "dataPort" to dataPort.toLong())
+                            if (!audioEnabled) return@mapNotNull null
+                            val format = BufferedAudioFormat.fromSetup(stream) ?: return@mapNotNull null
+                            val peer = currentRemoteAddress ?: return@mapNotNull null
+                            val dataPort = onBufferedAudioStart(format, peer)
+                            if (dataPort <= 0) return@mapNotNull null
+                            activeStreamTypes.add(StreamSupport.TYPE_BUFFERED_AUDIO)
+                            mapOf(
+                                "type" to 103L, "dataPort" to dataPort.toLong(),
+                                "audioBufferSize" to BufferedAudioServer.BUFFER_BYTES.toLong()
+                            )
                         }
                         else -> {
                             Logger.i("mirror SETUP stream dict: " + stream.entries.joinToString { (k, v) ->
@@ -208,4 +223,24 @@ internal class RtspMirrorHandler(
             RtspResponse(400, "Bad Request", protocol = request.responseProtocol())
         }
     }
+    internal fun handleBufferedControl(request: RtspRequest, flush: Boolean): RtspResponse {
+        if (StreamSupport.TYPE_BUFFERED_AUDIO !in activeStreamTypes) {
+            return RtspResponse(200, "OK", protocol = request.responseProtocol())
+        }
+        return try {
+            val fields = PlistCodec.decode(request.bodyBytes)
+            fun int(name: String): Int? = (fields[name] as? Number)?.toInt()
+            if (flush) {
+                onBufferedFlush(int("flushFromTS"), int("flushFromSeq"), int("flushUntilTS"), int("flushUntilSeq"))
+            } else {
+                val rate = requireNotNull(int("rate"))
+                require(rate == 0 || rate == 1)
+                onBufferedRate(rate, int("rtpTime"))
+            }
+            RtspResponse(200, "OK", protocol = request.responseProtocol())
+        } catch (_: IllegalArgumentException) {
+            RtspResponse(400, "Bad Request", protocol = request.responseProtocol())
+        }
+    }
+
 }
