@@ -33,10 +33,13 @@ import kotlinx.coroutines.launch
  *   val subscription = manager.subscribe("<http://192.168.1.44:1400/event>", "/upnp/event/AVTransport")
  *   manager.publish("/upnp/event/AVTransport", lastChangeDocument)
  */
-class GenaEventManager(
+class GenaEventManager internal constructor(
     private val localHost: String,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val connect: (Socket, InetSocketAddress, Int) -> Unit
 ) {
+    constructor(localHost: String, scope: CoroutineScope) : this(localHost, scope, Socket::connect)
+
     private val subscriptions = ConcurrentHashMap<String, Subscription>()
     private val purgeStarted = AtomicBoolean(false)
 
@@ -220,7 +223,7 @@ class GenaEventManager(
             val bodyBytes = body.toByteArray(Charsets.UTF_8)
 
             Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, port), HTTP_TIMEOUT_MS)
+                connect(socket, InetSocketAddress(host, port), HTTP_TIMEOUT_MS)
                 socket.soTimeout = HTTP_TIMEOUT_MS
                 val output = socket.getOutputStream()
                 output.write(request.toByteArray(Charsets.US_ASCII))

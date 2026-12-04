@@ -44,7 +44,7 @@ class DlnaDescriptionServerTest {
         server = DlnaDescriptionServer(
             friendlyName = "Test TV",
             udn = "uuid:test-udn",
-            localHost = DlnaTestNetwork.privateAddress()
+            localHost = DlnaTestNetwork.FIXTURE_ADDRESS
         )
         server.start(scope)
     }
@@ -171,7 +171,7 @@ class DlnaDescriptionServerTest {
 
     @Test
     fun `a SUBSCRIBE with a valid callback is answered with SID, TIMEOUT and EXT`() {
-        val address = DlnaTestNetwork.privateAddress()
+        val address = DlnaTestNetwork.FIXTURE_ADDRESS
         val response = send(
             "SUBSCRIBE /upnp/event/AVTransport HTTP/1.1\r\n" +
                 "Host: 127.0.0.1\r\n" +

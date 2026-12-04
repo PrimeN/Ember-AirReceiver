@@ -4,6 +4,7 @@ package app.ember.airreceiver.dlna.gena
 
 import app.ember.airreceiver.dlna.DlnaTestNetwork
 import java.io.InputStream
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.URI
 import java.util.concurrent.CountDownLatch
@@ -42,7 +43,10 @@ class GenaEventManagerTest {
     @Before
     fun setUp() {
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        manager = GenaEventManager(localHost = LOCAL_HOST, scope = scope)
+        manager = GenaEventManager(LOCAL_HOST, scope) { socket, target, timeout ->
+            check(target.hostString == LOCAL_HOST)
+            socket.connect(InetSocketAddress("127.0.0.1", target.port), timeout)
+        }
     }
 
     @After
@@ -236,7 +240,7 @@ class GenaEventManagerTest {
          * and loopback is rejected on purpose. The event test therefore needs a real
          * private address of the test machine.
          */
-        private val LOCAL_HOST: String = DlnaTestNetwork.privateAddress()
+        private val LOCAL_HOST: String = DlnaTestNetwork.FIXTURE_ADDRESS
 
         /**
          * Reads a complete HTTP request (header block plus body) from [input].

@@ -40,7 +40,7 @@ class DialEndpointTest {
         server = DlnaDescriptionServer(
             friendlyName = "Test TV",
             udn = "uuid:test-udn",
-            localHost = DlnaTestNetwork.privateAddress()
+            localHost = DlnaTestNetwork.FIXTURE_ADDRESS
         )
         server.start(scope)
     }
