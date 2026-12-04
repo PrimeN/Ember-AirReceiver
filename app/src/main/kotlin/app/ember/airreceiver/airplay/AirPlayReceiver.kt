@@ -13,7 +13,6 @@ import app.ember.airreceiver.airplay.playback.AirPlayUrlSession
 import app.ember.airreceiver.airplay.playback.PhotoImageType
 import app.ember.airreceiver.airplay.rtsp.RtspHandler
 import app.ember.airreceiver.airplay.rtsp.SessionDescription
-import app.ember.airreceiver.airplay.timing.TimingHandler
 import app.ember.airreceiver.service.ProtocolState
 import app.ember.airreceiver.util.Logger
 import app.ember.airreceiver.settings.AirPlayPinPolicy
@@ -24,7 +23,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -139,10 +137,9 @@ class AirPlayReceiver(
     private val job = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.IO + job)
 
-    // Child components
-    @Volatile private var mdnsService: MdnsService? = null
-    private var rtspHandler: RtspHandler? = null
-    private var timingHandler: TimingHandler? = null
+    private val transport: AirPlayTransport = AirPlayTransport(
+        scope, displayName, ::createRtspHandler, ::createDiscovery, ::emitState, onSessionSummary
+    )
 
     // Reverse remote control (TV → sender). Created lazily once a sender advertises DACP-ID.
     private val dacpClient = DacpClient(context)
@@ -216,59 +213,16 @@ class AirPlayReceiver(
         onVideoSessionChanged = { hasVideo -> onVideoSessionChanged(hasVideo) },
         onStateChanged = { state -> emitState(state) },
         onStreamingStopped = { onStreamingStopped() },
-        cancelPlaylistPlayback = { rtspHandler?.cancelPlaylistPlayback() }
+        cancelPlaylistPlayback = { transport.rtsp?.cancelPlaylistPlayback() }
     )
 
-    /**
-     * Starts the AirPlay receiver.
-     *
-     * 1. Starts mDNS advertising with the configured display name.
-     * 2. Opens the RTSP server socket (port 7000).
-     * 3. Emits [ProtocolState.ADVERTISING] once both mDNS services are registered.
-     *
-     * Non-blocking — all network work runs in background coroutines.
-     */
-    fun start() {
-        // WHY the display name is not logged: it is the name the owner gave their
-        // television. The reduction in util/LogRedactor knows it as well, so the second
-        // line of defence is in place — but the name does not belong in a log excerpt
-        // that may end up in a public issue tracker.
-        Logger.i("AirPlayReceiver starting")
-        scope.launch { startComponents() }
-    }
+    /** Opens the listeners and starts discovery once RTSP is ready. */
+    fun start() = transport.start()
 
-    @Synchronized
-    private fun startComponents() {
-        if (!scope.isActive) return
-        try {
-            startTimingHandler()
-            startRtspHandler()
-        } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            Logger.e("Failed to start AirPlayReceiver", e)
-            emitState(ProtocolState.ERROR)
-        }
-    }
-
-    /**
-     * Stops the AirPlay receiver and releases all resources.
-     *
-     * Stops RTSP handler, mDNS advertising, video decoder, and audio player.
-     * Cancels all background coroutines.
-     *
-     * MUST be called when [AirReceiverService] stops or is destroyed.
-     */
-    @Synchronized
+    /** Stops the listeners and releases the current playback session. */
     fun stop() {
-        Logger.i("AirPlayReceiver stopping")
-        // Each component is released on its own: one failing stop() must not leave the
-        // RTSP port bound or the mDNS record published for the next start.
         try {
-            releaseQuietly("RTSP handler") { rtspHandler?.stop() }
-            releaseQuietly("Timing handler") { timingHandler?.stop() }
-            val discovery = mdnsService
-            mdnsService = null
-            releaseQuietly("mDNS service") { discovery?.stop() }
+            transport.stop()
             releaseQuietly("DACP client") { dacpClient.stop() }
             releaseQuietly("Media components") { releaseMediaComponents() }
         } finally {
@@ -284,7 +238,7 @@ class AirPlayReceiver(
     fun sendRemoteCommand(command: String) = dacpClient.sendCommand(command)
 
     internal fun disconnectSender() {
-        if (rtspHandler?.disconnectSender() != true) onStreamingStopped()
+        if (transport.rtsp?.disconnectSender() != true) onStreamingStopped()
     }
 
     internal fun canControlSender() = dacpClient.canControl()
@@ -299,43 +253,10 @@ class AirPlayReceiver(
     /** True once a sender has advertised DACP reverse-control (so the TV remote can drive playback). */
     fun isRemoteControlAvailable(): Boolean = dacpClient.isAvailable
 
-    /**
-     * Re-registers the mDNS advertisement without touching the RTSP/timing servers.
-     *
-     * For when the network came back under us — the TV waking from standby being the case that
-     * prompted this. An NsdManager registration does not survive its interface going down, and
-     * nothing brings it back on its own, so the receiver keeps listening on port 7000 while
-     * being invisible in every AirPlay picker. Restarting the whole receiver would do it too,
-     * but that needlessly drops the sockets; only the advertisement is stale.
-     *
-     * No-op when the receiver was never started.
-     */
-    fun readvertise() {
-        scope.launch {
-            synchronized(this@AirPlayReceiver) {
-                if (!isActive) return@launch
-                try {
-                    mdnsService?.restart(displayName.ifBlank { null })
-                } catch (e: Exception) {
-                    e.rethrowIfCancellation()
-                    Logger.e("Failed to re-advertise mDNS", e)
-                    emitState(ProtocolState.ERROR)
-                }
-            }
-        }
-    }
+    /** Re-registers discovery after the active network changes. */
+    fun readvertise() = transport.readvertise()
 
-    // ─── Private: startup ────────────────────────────────────────────────────
-
-    private fun startTimingHandler() {
-        timingHandler = TimingHandler().also { it.start(scope) }
-        Logger.d("Timing handler started on UDP port ${TimingHandler.TIMING_PORT}")
-    }
-
-    @Synchronized
-    private fun startMdnsService() {
-        if (!scope.isActive) return
-        mdnsService = MdnsService(
+    private fun createDiscovery() = MdnsService(
             context = context,
             hevcEnabled = hevcEnabled,
             audioOnlyMode = audioOnlyMode,
@@ -344,12 +265,9 @@ class AirPlayReceiver(
                 emitState(state)
             },
             onActualNameRegistered = { actualName -> onActualNameRegistered(actualName) }
-        ).also { it.start(displayName.ifBlank { null }) }
-        Logger.d("mDNS service started")
-    }
+        )
 
-    private fun startRtspHandler() {
-        rtspHandler = RtspHandler(
+    private fun createRtspHandler(): RtspHandler = RtspHandler(
             context = context,
             displayWidth = mirrorWidth,
             displayHeight = mirrorHeight,
@@ -390,20 +308,6 @@ class AirPlayReceiver(
             onActiveMirrorChanged = { mirrorSession = it },
             onPlaybackReplaced = { releaseMediaComponents(keepOwnership = true) }
         ).also { mediaPipeline.rtspHandler = it }
-        rtspHandler?.start(scope, onListening = ::startMdnsService, onFailure = ::handleTransportFailure)
-    }
-
-    @Synchronized
-    private fun handleTransportFailure(failure: Exception) {
-        if (!scope.isActive) return
-        releaseQuietly("mDNS service") { mdnsService?.stop() }
-        mdnsService = null
-        releaseQuietly("RTSP handler") { rtspHandler?.stop() }
-        releaseQuietly("Timing handler") { timingHandler?.stop() }
-        onSessionSummary("AirPlay TCP listener could not start on port 7000")
-        Logger.e("AirPlay listener unavailable; tap AirPlay to retry", failure)
-        emitState(ProtocolState.ERROR)
-    }
 
     // ─── Private: streaming lifecycle ────────────────────────────────────────
 
@@ -470,7 +374,7 @@ class AirPlayReceiver(
         onSessionSummary(summary)
         sessionProgress.begin()   // ready for the next session
         releaseMediaComponents()
-        if (mdnsService == null) return
+        if (!transport.hasDiscovery) return
         emitState(ProtocolState.STARTING)
         readvertise()
     }
