@@ -4,6 +4,7 @@ package app.ember.airreceiver.service
 
 import android.content.Context
 import android.view.Surface
+import app.ember.airreceiver.R
 import app.ember.airreceiver.airplay.AirPlayReceiver
 import app.ember.airreceiver.cast.CastReceiver
 import app.ember.airreceiver.dlna.DlnaReceiver
@@ -185,6 +186,15 @@ internal class ReceiverSupervisor(
             },
             onSessionSummary = { summary ->
                 states.lastAirPlaySessionFlow.value = summary
+            },
+            onMirrorVideoTimeout = { mediaSubmitted ->
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (generations[Protocol.AIRPLAY] === owner) {
+                        val message = if (mediaSubmitted) R.string.ember_airplay_video_no_output
+                            else R.string.ember_airplay_video_no_frames
+                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
             },
             onPinChanged = onPinChanged@{ pin ->
                 if (generations[Protocol.AIRPLAY] !== owner) return@onPinChanged

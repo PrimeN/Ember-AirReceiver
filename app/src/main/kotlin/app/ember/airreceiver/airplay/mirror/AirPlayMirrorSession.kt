@@ -56,7 +56,7 @@ internal class AirPlayMirrorSession(
     private val onVideoSessionChanged: (hasVideo: Boolean) -> Unit,
     /** Publishes the protocol state of the session. */
     private val onStateChanged: (ProtocolState) -> Unit,
-    private val onVideoFailure: (String) -> Unit = {},
+    private val onVideoFailure: (stage: String, mediaSubmitted: Boolean) -> Unit = { _, _ -> },
     private val hevcEnabled: Boolean = false,
     private val advertisedFps: Int = 60,
     private val onStreamSetup: (Int) -> Unit = {},
@@ -167,11 +167,12 @@ internal class AirPlayMirrorSession(
         if (generation != videoGeneration || firstFrameTimeout == null) return
         firstFrameTimeout = null
         val stage = StreamStats.videoStage
+        val mediaSubmitted = StreamStats.videoSubmitted.get() > 0
         mirrorServer?.stop()
         mirrorServer = null
         nowPlaying.videoPlaying = false
         nowPlaying.emitNowPlaying()
-        onVideoFailure("First frame timeout: ${stage}")
+        onVideoFailure(stage, mediaSubmitted)
         onStateChanged(ProtocolState.ERROR)
     }
 

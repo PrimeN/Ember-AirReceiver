@@ -128,7 +128,8 @@ class AirPlayReceiver(
     /** Receives the session-progress summary when a session ends (for the diagnostics screen). */
     private val onSessionSummary: (String) -> Unit = {},
     /** Pairing PIN to show ([pin]) or hide (null) on the TV during SRP pair-setup. */
-    private val onPinChanged: (pin: String?) -> Unit = {}
+    private val onPinChanged: (pin: String?) -> Unit = {},
+    private val onMirrorVideoTimeout: (Boolean) -> Unit = {}
 ) {
 
     // Persistent store of paired controllers (for PIN access control / pair-verify).
@@ -187,9 +188,10 @@ class AirPlayReceiver(
             hevcEnabled = format.hevc,
             advertisedFps = format.fps,
             onStateChanged = { state -> emitCurrentState(state) { mirrorSession === session } },
-            onVideoFailure = { reason ->
+            onVideoFailure = { stage, mediaSubmitted ->
                 if (mirrorSession === session) {
-                    sessionProgress.fail(reason)
+                    sessionProgress.fail("First frame timeout: $stage")
+                    onMirrorVideoTimeout(mediaSubmitted)
                     onSessionSummary(sessionProgress.summary())
                 }
             },

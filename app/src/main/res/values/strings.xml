@@ -307,4 +307,6 @@
     <string name="setting_action_chevron" translatable="false">›</string>
     <string name="ember_cast_needs_registration">This Google TV build needs a registered Ember Cast Connect receiver ID.</string>
     <string name="ember_airplay_start_retry">Select to retry · More for help</string>
+    <string name="ember_airplay_video_no_output">AirPlay video did not display. Try mirroring the Home screen. Protected content may be unavailable.</string>
+    <string name="ember_airplay_video_no_frames">AirPlay did not receive playable video. Check your connection and try mirroring again.</string>
 </resources>
