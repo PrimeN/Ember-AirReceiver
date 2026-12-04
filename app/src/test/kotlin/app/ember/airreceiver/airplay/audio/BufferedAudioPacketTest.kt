@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.DataInputStream
 
 class BufferedAudioPacketTest {
     private val key = ByteArray(32) { it.toByte() }
@@ -15,7 +16,7 @@ class BufferedAudioPacketTest {
     @Test
     fun `reads consecutive authenticated frames with independent packet boundaries`() {
         val parser = BufferedAudioPacket(key)
-        val input = (wirePacket + wirePacket).inputStream().dataInputStream()
+        val input = DataInputStream((wirePacket + wirePacket).inputStream())
         repeat(2) {
             val frame = requireNotNull(parser.read(input))
             assertEquals(0x670001, frame.sequence)
@@ -28,7 +29,7 @@ class BufferedAudioPacketTest {
     fun `rejects modified payload and maintains framing for the next packet`() {
         val corrupt = wirePacket.copyOf().also { it[14] = 0 }
         val parser = BufferedAudioPacket(key)
-        val input = (corrupt + wirePacket).inputStream().dataInputStream()
+        val input = DataInputStream((corrupt + wirePacket).inputStream())
         assertNull(parser.read(input))
         assertNotNull(parser.read(input))
     }
